@@ -1,0 +1,341 @@
+{
+  "id": "InvIntake00000001",
+  "name": "Invoices 1/6: intake (upload or email, store once, accept)",
+  "nodes": [
+    {
+      "id": "24e3e4ee-9450-404e-8ac5-dc9815d90367",
+      "name": "1 · Check the upload",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -130
+      ],
+      "parameters": {
+        "content": "## 1 · Check the upload\nHeader secret; PDF by its bytes, not its name",
+        "width": 620,
+        "height": 290,
+        "color": 5
+      }
+    },
+    {
+      "id": "50e79e30-8757-44ef-8732-bb51ba83b42e",
+      "name": "2 · Store once, answer, hand over",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        290
+      ],
+      "parameters": {
+        "content": "## 2 · Store once, answer, hand over\nSHA-256 unique key; processing runs async",
+        "width": 1020,
+        "height": 290,
+        "color": 4
+      }
+    },
+    {
+      "id": "3bf3c800-753d-4bb4-8417-c4f8f3fba9b0",
+      "name": "Rejected",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        290
+      ],
+      "parameters": {
+        "content": "## Rejected\nNothing stored",
+        "width": 220,
+        "height": 290,
+        "color": 3
+      }
+    },
+    {
+      "id": "a0eb3807-e4c3-4232-8d4b-08dfcc6e2e1d",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        -130
+      ],
+      "parameters": {
+        "content": "## Intake: answer fast, then hand over\n`POST /webhook/invoice` with a multipart PDF upload or a Postmark inbound email (JSON, PDFs in `Attachments`). Every PDF is stored once: the SHA-256 of its bytes is a unique key, so a re-sent file answers **200 duplicate**. New invoices get **202 Accepted** and *Process invoice* starts without the caller waiting on Claude or QuickBooks.",
+        "width": 800,
+        "height": 220,
+        "color": 7
+      }
+    },
+    {
+      "id": "c6ff6d18-0d0e-419c-8f93-b7f54ceff96f",
+      "name": "Invoice inbox",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "invoice",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "33eb4741-953a-4761-8870-25d40d15a840",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-inv-webhook",
+          "name": "Invoice webhook secret"
+        }
+      }
+    },
+    {
+      "id": "2cc3765f-e7e2-4fbf-8743-3cfb97eb4fa9",
+      "name": "Normalize upload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// n8n Code node \"Normalize upload\" (run once for all items).\n// One endpoint, two shapes; every PDF becomes one item with its bytes as base64:\n//   - multipart/form-data upload: every file field arrives as a binary property (curl -F file=@invoice.pdf)\n//   - Postmark inbound email JSON: Attachments[] with base64 Content (other attachments, such as logos, are skipped)\n// A file counts as a PDF by its first bytes (\"%PDF-\"), never by its name or declared content type.\n// route = \"valid\"   -> stored once (SHA-256 of the bytes) and processed\n// route = \"invalid\" -> 422 with the reasons; nothing is stored\nconst MAX_BYTES = Number($env.MAX_FILE_MB || 10) * 1024 * 1024;\nconst clean = (v, max = 300) => String(v ?? '').replace(/\\s+/g, ' ').trim().slice(0, max);\nconst isPdf = (buf) => buf.length >= 5 && buf.subarray(0, 5).toString('latin1') === '%PDF-';\n\nconst request = $input.first();\nconst body = request.json.body || {};\nconst candidates = [];\nlet source = 'upload';\nlet sender = clean(body.from || body.sender, 254).toLowerCase() || null;\nlet subject = clean(body.subject) || null;\n\nconst binaryKeys = Object.keys(request.binary || {});\nif (binaryKeys.length) {\n  for (const key of binaryKeys) {\n    const meta = request.binary[key];\n    candidates.push({ name: clean(meta.fileName, 200) || `${key}.pdf`, bytes: await this.helpers.getBinaryDataBuffer(0, key) });\n  }\n} else if (Array.isArray(body.Attachments)) {\n  source = 'email';\n  sender = clean(body.FromFull?.Email || body.From, 254).toLowerCase() || null;\n  subject = clean(body.Subject) || null;\n  for (const a of body.Attachments) {\n    candidates.push({ name: clean(a.Name, 200) || 'attachment', bytes: Buffer.from(String(a.Content || ''), 'base64') });\n  }\n}\n\nconst files = [];\nconst rejected = [];\nfor (const c of candidates) {\n  if (!c.bytes.length) rejected.push({ file: c.name, reason: 'file is empty' });\n  else if (c.bytes.length > MAX_BYTES) rejected.push({ file: c.name, reason: `file is larger than ${MAX_BYTES / 1024 / 1024} MB` });\n  else if (!isPdf(c.bytes)) rejected.push({ file: c.name, reason: 'not a PDF' });\n  else files.push(c);\n}\n\nif (!files.length) {\n  const errors = candidates.length\n    ? rejected.map((r) => `${r.file}: ${r.reason}`)\n    : ['no file: send a PDF as a multipart field, or a Postmark inbound email with PDF attachments'];\n  return [{ json: { route: 'invalid', errors, rejected } }];\n}\n\nreturn files.map((f) => ({\n  json: {\n    route: 'valid',\n    file: { name: f.name, size: f.bytes.length, base64: f.bytes.toString('base64') },\n    source,\n    sender,\n    subject,\n    rejected,\n  },\n}));\n"
+      }
+    },
+    {
+      "id": "650b88fe-6b98-46ad-8e9f-954f96d60560",
+      "name": "Any PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ef747426-e4e6-49e2-8a54-487c75e1c39b",
+              "leftValue": "={{ $json.route }}",
+              "rightValue": "valid",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5388b7e-b2ef-46c9-871a-0a596c749917",
+      "name": "Save file once",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        0,
+        420
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH f AS (\n  SELECT $1::jsonb AS j, decode($1::jsonb #>> '{file,base64}', 'base64') AS bytes\n), new_file AS (\n  INSERT INTO invoice_files (sha256, file_name, size_bytes, content, source, sender, subject)\n  SELECT encode(sha256(f.bytes), 'hex'), f.j #>> '{file,name}', length(f.bytes), f.bytes,\n         f.j ->> 'source', f.j ->> 'sender', f.j ->> 'subject'\n  FROM f\n  ON CONFLICT (sha256) DO NOTHING\n  RETURNING id\n), new_invoice AS (\n  INSERT INTO invoices (file_id) SELECT id FROM new_file RETURNING id\n)\nSELECT (SELECT id FROM new_invoice) AS id,\n       (SELECT i.id FROM invoices i JOIN invoice_files x ON x.id = i.file_id, f\n        WHERE x.sha256 = encode(sha256(f.bytes), 'hex')) AS existing_id;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify({ file: $json.file, source: $json.source, sender: $json.sender, subject: $json.subject })] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      },
+      "notes": "The unique SHA-256 key makes this safe even when the same file arrives twice at the same moment."
+    },
+    {
+      "id": "a9a3ce37-bc8a-4345-8a2d-dfba69ddb9de",
+      "name": "Summarize intake",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        420
+      ],
+      "parameters": {
+        "jsCode": "// n8n Code node \"Summarize intake\" (run once for all items).\n// One answer for the whole request: an email can carry several PDFs, some new, some already seen.\n//   202 when at least one invoice was accepted (processing continues after the answer)\n//   200 with duplicate: true when every PDF was already stored (the sender retried; nothing to do)\nconst files = $('Normalize upload').all().map((i) => i.json);\nconst accepted = [];\nconst duplicates = [];\n$input.all().forEach((item, i) => {\n  const file = files[i]?.file?.name ?? null;\n  if (item.json.id) accepted.push({ id: Number(item.json.id), file });\n  else duplicates.push({ file, existingId: item.json.existing_id ? Number(item.json.existing_id) : null });\n});\n\nreturn [{\n  json: {\n    statusCode: accepted.length ? 202 : 200,\n    response: {\n      ok: true,\n      duplicate: accepted.length === 0,\n      accepted,\n      duplicates,\n      skipped: files[0]?.rejected ?? [],\n    },\n    startIds: accepted.map((a) => a.id),\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "485f3d2e-8a39-46bb-801a-b393a43d33d7",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        400,
+        420
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.response }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      }
+    },
+    {
+      "id": "bd09ac00-5a97-4612-8018-0a76e20edb36",
+      "name": "New invoices",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        420
+      ],
+      "parameters": {
+        "jsCode": "// One item per new invoice id, so each one gets its own \"Process invoice\" run.\nreturn $('Summarize intake').first().json.startIds.map((id) => ({ json: { id } }));"
+      }
+    },
+    {
+      "id": "f0417b19-6723-43fc-8b1f-37aacb5a9ee7",
+      "name": "Start processing",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        420
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "InvProcess0000001",
+          "mode": "id"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "f8baf468-9284-4d82-86a8-2ad1bbb52d35",
+      "name": "422 Invalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        420
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, errors: $json.errors } }}",
+        "options": {
+          "responseCode": 422
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Invoice inbox": {
+      "main": [
+        [
+          {
+            "node": "Normalize upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize upload": {
+      "main": [
+        [
+          {
+            "node": "Any PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any PDF?": {
+      "main": [
+        [
+          {
+            "node": "Save file once",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "422 Invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save file once": {
+      "main": [
+        [
+          {
+            "node": "Summarize intake",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize intake": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond": {
+      "main": [
+        [
+          {
+            "node": "New invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New invoices": {
+      "main": [
+        [
+          {
+            "node": "Start processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "errorWorkflow": "InvErrorAlert0001"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}
