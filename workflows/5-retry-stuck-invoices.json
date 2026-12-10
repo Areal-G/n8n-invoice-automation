@@ -1,0 +1,837 @@
+{
+  "id": "InvRetry000000001",
+  "name": "Invoices 5/6: retry stuck invoices",
+  "nodes": [
+    {
+      "id": "80ccc177-fa08-4464-8fbe-edbf47d92254",
+      "name": "Triggers",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -230
+      ],
+      "parameters": {
+        "content": "## Triggers\nSchedule, or on demand",
+        "width": 440,
+        "height": 490,
+        "color": 7
+      }
+    },
+    {
+      "id": "7f4edea8-561f-489f-835e-a37a4e215912",
+      "name": "1 · Give up after N attempts",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        460,
+        -230
+      ],
+      "parameters": {
+        "content": "## 1 · Give up after N attempts\nMarked dead and listed in Slack",
+        "width": 820,
+        "height": 390,
+        "color": 3
+      }
+    },
+    {
+      "id": "9fa8e3a1-faa3-4a00-88a5-bb98de1ad5d4",
+      "name": "2 · Re-run stuck reads",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1360,
+        -230
+      ],
+      "parameters": {
+        "content": "## 2 · Re-run stuck reads\nExpired leases, one at a time",
+        "width": 620,
+        "height": 390,
+        "color": 5
+      }
+    },
+    {
+      "id": "e18c9de5-54ee-4d17-8afb-5ca6fb9ea3ab",
+      "name": "3 · Re-run stuck postings",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        290
+      ],
+      "parameters": {
+        "content": "## 3 · Re-run stuck postings\nSafe: the bill is never posted twice",
+        "width": 620,
+        "height": 390,
+        "color": 4
+      }
+    },
+    {
+      "id": "0e2bdbfb-0535-4b84-8a42-1e8a6840909b",
+      "name": "4 · Re-send lost approval requests",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        290
+      ],
+      "parameters": {
+        "content": "## 4 · Re-send lost approval requests\nSlack never got them",
+        "width": 620,
+        "height": 490,
+        "color": 6
+      }
+    },
+    {
+      "id": "1562e857-d20e-44da-8400-6bcf9526ae73",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1340,
+        320
+      ],
+      "parameters": {
+        "content": "## Retry stuck invoices\nRuns every 10 minutes, or on demand: `POST /webhook/invoice-retry` with `{\"olderThanSeconds\": 0}`.\nInvoices past the attempt limit are marked **dead** and posted to Slack. The rest are re-run one at a time where they stopped: reading (*Process invoice*) or posting (*Post bill*). Approval requests that never reached Slack are sent again.",
+        "width": 640,
+        "height": 220,
+        "color": 7
+      }
+    },
+    {
+      "id": "3a5a7993-cddc-415c-833d-7c5f46cde9d1",
+      "name": "Every 10 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bcd82710-77cf-4596-8a52-23a1e399bb64",
+      "name": "Replay request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "invoice-retry",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "webhookId": "b7c9f220-9ba1-42da-80ee-d3aab4ac892d",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-inv-webhook",
+          "name": "Invoice webhook secret"
+        }
+      }
+    },
+    {
+      "id": "8edec119-0d2b-41be-8d27-39ccc3bbf689",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1bc51b3-61f3-43ca-85f7-0abcd6c0b0e2",
+              "name": "model",
+              "type": "string",
+              "value": "={{ $env.INVOICE_AI_MODEL || 'claude-sonnet-5-5' }}"
+            },
+            {
+              "id": "3c5b73dc-e218-4107-8678-da3ef853fbe8",
+              "name": "autoApproveLimit",
+              "type": "number",
+              "value": "={{ Number($env.AUTO_APPROVE_LIMIT || 5000) }}"
+            },
+            {
+              "id": "2dc2fd1b-cef1-4748-8578-1b9c816fcab0",
+              "name": "allowedCurrencies",
+              "type": "string",
+              "value": "={{ $env.ALLOWED_CURRENCIES || 'USD,EUR,GBP,CAD' }}"
+            },
+            {
+              "id": "f83df16a-e463-43d4-86b5-962bdfb93939",
+              "name": "matchThreshold",
+              "type": "number",
+              "value": "={{ Number($env.MATCH_THRESHOLD || 0.35) }}"
+            },
+            {
+              "id": "08ad446e-3c60-44c3-8218-03b97a755de7",
+              "name": "priceTolerancePct",
+              "type": "number",
+              "value": "={{ Number($env.PRICE_TOLERANCE_PCT || 10) }}"
+            },
+            {
+              "id": "b1a33a97-6fda-472a-8cb0-9136e6a38db8",
+              "name": "maxInvoiceAgeDays",
+              "type": "number",
+              "value": "={{ Number($env.MAX_INVOICE_AGE_DAYS || 180) }}"
+            },
+            {
+              "id": "89159b0a-e6e1-4f50-8f8a-06e67cd90d79",
+              "name": "qboBaseUrl",
+              "type": "string",
+              "value": "={{ $env.QBO_BASE_URL || 'https://quickbooks.api.intuit.com' }}"
+            },
+            {
+              "id": "54d70aff-0df2-4dc1-8e33-ff92355f8b5e",
+              "name": "qboRealmId",
+              "type": "string",
+              "value": "={{ $env.QBO_REALM_ID || '' }}"
+            },
+            {
+              "id": "57285db9-6619-46f3-8b1a-8f09dd0c3eaf",
+              "name": "qboExpenseAccountId",
+              "type": "string",
+              "value": "={{ $env.QBO_EXPENSE_ACCOUNT_ID || '' }}"
+            },
+            {
+              "id": "5b60a33d-2250-4d37-8123-5295677e5248",
+              "name": "qboTaxAccountId",
+              "type": "string",
+              "value": "={{ $env.QBO_TAX_ACCOUNT_ID || '' }}"
+            },
+            {
+              "id": "b943e6b8-11ac-4598-8145-97d6ab55ae47",
+              "name": "slackWebhookUrl",
+              "type": "string",
+              "value": "={{ $env.SLACK_WEBHOOK_URL || '' }}"
+            },
+            {
+              "id": "867f9e7a-c0a6-460e-8d70-547b87b4d764",
+              "name": "slackEscalationWebhookUrl",
+              "type": "string",
+              "value": "={{ $env.SLACK_ESCALATION_WEBHOOK_URL || $env.SLACK_WEBHOOK_URL || '' }}"
+            },
+            {
+              "id": "02a5d611-5367-458f-89cb-c7e647b499ee",
+              "name": "remindAfterSeconds",
+              "type": "number",
+              "value": "={{ Number($json.body?.remindAfterSeconds ?? Number($env.APPROVAL_REMIND_MINUTES || 240) * 60) }}"
+            },
+            {
+              "id": "f24c3d25-d5b3-45bb-875d-cb4cec63332e",
+              "name": "maxReminders",
+              "type": "number",
+              "value": "={{ Number($json.body?.maxReminders ?? ($env.APPROVAL_MAX_REMINDERS || 2)) }}"
+            },
+            {
+              "id": "ca9e5b3d-88d0-44d3-884f-c24dd7d5a516",
+              "name": "maxAttempts",
+              "type": "number",
+              "value": "={{ Number($env.MAX_ATTEMPTS || 5) }}"
+            },
+            {
+              "id": "ba672889-40aa-49e1-83b4-2962927d07f5",
+              "name": "leaseMinutes",
+              "type": "number",
+              "value": "={{ Number($env.LEASE_MINUTES || 10) }}"
+            },
+            {
+              "id": "c53f3b99-6ab2-481e-8bde-da35150b4655",
+              "name": "olderThanSeconds",
+              "type": "number",
+              "value": "={{ Number($json.body?.olderThanSeconds ?? Number($env.LEASE_MINUTES || 10) * 60) }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "41875244-0aa9-4a40-8b3d-4ec92a3e5514",
+      "name": "Give up on invoices",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE invoices SET status = 'dead', done_at = now(), updated_at = now()\nWHERE status IN ('received', 'processing', 'approved', 'posting') AND attempts >= $1\n  AND (claimed_at IS NULL OR claimed_at < now() - make_interval(secs => $2))\nRETURNING id, vendor_name, invoice_number, attempts;",
+        "options": {
+          "queryReplacement": "={{ [$json.maxAttempts, $json.olderThanSeconds] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "eeb53534-dee4-4fa6-801c-63a648a4cffb",
+      "name": "Any dead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e6277006-9d7b-4c25-8f24-f45f1d94dbaa",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b9a7981b-15eb-4cf2-8474-f9366133b2fb",
+      "name": "Dead-invoice message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// One Slack message listing every invoice the workflow gave up on.\nconst dead = $input.all().map((i) => i.json);\nconst list = dead.map((d) => `#${d.id} ${[d.vendor_name, d.invoice_number].filter(Boolean).join(' ') || '(not read)'} (${d.attempts} attempts)`).join('\\n');\nreturn [{ json: { text: `Gave up on ${dead.length} invoice(s) after repeated failures. Please handle them by hand (docs/runbook.md):\\n${list}` } }];"
+      }
+    },
+    {
+      "id": "b9c23d5a-8e12-427f-8a50-10218220fe3c",
+      "name": "Slack: dead invoices",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.slackWebhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "ae1fa4a8-b290-46b3-89a5-28a5ed400c8b",
+      "name": "Find stuck reads",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1420,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id FROM invoices\nWHERE attempts < $1\n  AND ((status = 'received' AND updated_at < now() - make_interval(secs => $2))\n    OR (status = 'processing' AND claimed_at < now() - make_interval(secs => $2)))\nORDER BY id\nLIMIT 50;",
+        "options": {
+          "queryReplacement": "={{ [$('Config').first().json.maxAttempts, $('Config').first().json.olderThanSeconds] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "6dbaf078-9adf-4565-8086-398c50769b8b",
+      "name": "Any to read?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1620,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a6e91c7d-3331-419f-8b4a-79b214cb3cfd",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d40c76dc-6c53-4fc8-8946-2b681d30775d",
+      "name": "Re-run Process invoice",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        -100
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "InvProcess0000001",
+          "mode": "id"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "One invoice at a time; a failure does not stop the others."
+    },
+    {
+      "id": "497faa8a-9223-40e5-8f93-9a5127cac50b",
+      "name": "Find stuck postings",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        0,
+        520
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id FROM invoices\nWHERE attempts < $1 AND bill_id IS NULL\n  AND ((status = 'approved' AND updated_at < now() - make_interval(secs => $2))\n    OR (status = 'posting' AND claimed_at < now() - make_interval(secs => $2)))\nORDER BY id\nLIMIT 50;",
+        "options": {
+          "queryReplacement": "={{ [$('Config').first().json.maxAttempts, $('Config').first().json.olderThanSeconds] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "fa4c80e6-3e01-41c1-828f-8ed5c21f8123",
+      "name": "Any to post?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        200,
+        520
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8a304cca-636c-431b-85e4-0d4290e18d37",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e0b2525b-4a51-4885-8023-4baf7a865ac2",
+      "name": "Re-run Post bill",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        400,
+        420
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "InvPostBill000001",
+          "mode": "id"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Safe to repeat: see the guards in Post bill."
+    },
+    {
+      "id": "95e480c4-831f-4122-8fdc-db66927a8594",
+      "name": "Find lost approval requests",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        700,
+        520
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id FROM invoices\nWHERE status = 'awaiting_approval' AND approval_requested_at IS NULL\n  AND updated_at < now() - make_interval(secs => $1)\nORDER BY id\nLIMIT 50;",
+        "options": {
+          "queryReplacement": "={{ [$('Config').first().json.olderThanSeconds] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "aa389e9e-c990-4920-81f8-19e4d24f4e08",
+      "name": "Any lost?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        520
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0561ae26-5a67-46c6-887b-98f9801ec56a",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "440879ed-92df-4e9c-83b0-9e8d8f830e59",
+      "name": "Ask for approval again",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        420
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "InvApproval000001",
+          "mode": "id"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "05eaa0c1-6c50-420e-8681-c7c954222584",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        620
+      ],
+      "parameters": {
+        "jsCode": "// What this run did (the reply to the replay webhook).\nconst ids = (node) => $(node).all().filter((i) => i.json.id).map((i) => Number(i.json.id));\nreturn [{ json: {\n  retried: [...ids('Find stuck reads'), ...ids('Find stuck postings')].sort((a, b) => a - b),\n  gaveUp: ids('Give up on invoices'),\n  approvalsResent: ids('Find lost approval requests'),\n} }];"
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "Every 10 minutes": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replay request": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Give up on invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Give up on invoices": {
+      "main": [
+        [
+          {
+            "node": "Any dead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any dead?": {
+      "main": [
+        [
+          {
+            "node": "Dead-invoice message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find stuck reads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dead-invoice message": {
+      "main": [
+        [
+          {
+            "node": "Slack: dead invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack: dead invoices": {
+      "main": [
+        [
+          {
+            "node": "Find stuck reads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find stuck reads": {
+      "main": [
+        [
+          {
+            "node": "Any to read?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any to read?": {
+      "main": [
+        [
+          {
+            "node": "Re-run Process invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find stuck postings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-run Process invoice": {
+      "main": [
+        [
+          {
+            "node": "Find stuck postings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find stuck postings": {
+      "main": [
+        [
+          {
+            "node": "Any to post?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any to post?": {
+      "main": [
+        [
+          {
+            "node": "Re-run Post bill",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find lost approval requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-run Post bill": {
+      "main": [
+        [
+          {
+            "node": "Find lost approval requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find lost approval requests": {
+      "main": [
+        [
+          {
+            "node": "Any lost?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any lost?": {
+      "main": [
+        [
+          {
+            "node": "Ask for approval again",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask for approval again": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "errorWorkflow": "InvErrorAlert0001"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}
