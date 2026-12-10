@@ -1,0 +1,952 @@
+{
+  "id": "InvApproval000001",
+  "name": "Invoices 3/6: approval (Slack, wait, remind, escalate)",
+  "nodes": [
+    {
+      "id": "d26b4d71-fb9e-4c3b-8b25-07228254d514",
+      "name": "Triggers",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -230
+      ],
+      "parameters": {
+        "content": "## Triggers\nFrom Process invoice, or a re-send",
+        "width": 440,
+        "height": 490,
+        "color": 7
+      }
+    },
+    {
+      "id": "c5e7f549-33c8-4b10-89de-8dd9fd86f2e4",
+      "name": "1 · Ask in Slack",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        460,
+        -130
+      ],
+      "parameters": {
+        "content": "## 1 · Ask in Slack\nButtons open this run's signed resume URL",
+        "width": 620,
+        "height": 290,
+        "color": 5
+      }
+    },
+    {
+      "id": "0a138a48-b0ba-48bb-8239-1f1255bc6196",
+      "name": "2 · Wait for a click",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1160,
+        -130
+      ],
+      "parameters": {
+        "content": "## 2 · Wait for a click\nApprove, reject, or time out",
+        "width": 820,
+        "height": 490,
+        "color": 6
+      }
+    },
+    {
+      "id": "2d81c799-d5a2-431b-8c3e-44237e918e52",
+      "name": "3 · Record it: the first decision wins",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        390
+      ],
+      "parameters": {
+        "content": "## 3 · Record it: the first decision wins\nConditional UPDATE; later clicks get 409",
+        "width": 1020,
+        "height": 470,
+        "color": 4
+      }
+    },
+    {
+      "id": "fe7c36c0-860a-459c-8fec-f7b1591fbf2a",
+      "name": "4 · No answer: remind, then escalate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1160,
+        470
+      ],
+      "parameters": {
+        "content": "## 4 · No answer: remind, then escalate\nThen back to waiting",
+        "width": 620,
+        "height": 290,
+        "color": 3
+      }
+    },
+    {
+      "id": "215256cb-2095-45a8-8bd4-f34dc2693e0f",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1160,
+        800
+      ],
+      "parameters": {
+        "content": "## Ask a person, then wait\nPosts the invoice and the reasons to Slack with **Approve** / **Reject** buttons that open this run's resume URL (signed by n8n per execution; any other token gets 401). The first decision wins: it is recorded with a conditional UPDATE, so any later click changes nothing (409).\nNo answer within `APPROVAL_REMIND_MINUTES` → reminder; after `APPROVAL_MAX_REMINDERS` → the escalation channel. Approve → *Post bill*. Reject → done.\nAlso callable: `POST /webhook/invoice-approval-request` `{\"invoiceId\": 7}` re-sends the request (runbook).",
+        "width": 820,
+        "height": 220,
+        "color": 7
+      }
+    },
+    {
+      "id": "a4febf4d-7708-4121-8ea5-c8c1058bd2ac",
+      "name": "From Process invoice",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        -100
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "3337206a-d1c5-4f99-80c5-c7fa0d42ee6b",
+      "name": "Resend request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "invoice-approval-request",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "ae581b3e-6718-4dcc-86f4-35bef5f6e5cf",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-inv-webhook",
+          "name": "Invoice webhook secret"
+        }
+      }
+    },
+    {
+      "id": "74554a49-7a7b-44ef-8a9c-2a256c56268a",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1bc51b3-61f3-43ca-85f7-0abcd6c0b0e2",
+              "name": "model",
+              "type": "string",
+              "value": "={{ $env.INVOICE_AI_MODEL || 'claude-sonnet-5-5' }}"
+            },
+            {
+              "id": "3c5b73dc-e218-4107-8678-da3ef853fbe8",
+              "name": "autoApproveLimit",
+              "type": "number",
+              "value": "={{ Number($env.AUTO_APPROVE_LIMIT || 5000) }}"
+            },
+            {
+              "id": "2dc2fd1b-cef1-4748-8578-1b9c816fcab0",
+              "name": "allowedCurrencies",
+              "type": "string",
+              "value": "={{ $env.ALLOWED_CURRENCIES || 'USD,EUR,GBP,CAD' }}"
+            },
+            {
+              "id": "f83df16a-e463-43d4-86b5-962bdfb93939",
+              "name": "matchThreshold",
+              "type": "number",
+              "value": "={{ Number($env.MATCH_THRESHOLD || 0.35) }}"
+            },
+            {
+              "id": "08ad446e-3c60-44c3-8218-03b97a755de7",
+              "name": "priceTolerancePct",
+              "type": "number",
+              "value": "={{ Number($env.PRICE_TOLERANCE_PCT || 10) }}"
+            },
+            {
+              "id": "b1a33a97-6fda-472a-8cb0-9136e6a38db8",
+              "name": "maxInvoiceAgeDays",
+              "type": "number",
+              "value": "={{ Number($env.MAX_INVOICE_AGE_DAYS || 180) }}"
+            },
+            {
+              "id": "89159b0a-e6e1-4f50-8f8a-06e67cd90d79",
+              "name": "qboBaseUrl",
+              "type": "string",
+              "value": "={{ $env.QBO_BASE_URL || 'https://quickbooks.api.intuit.com' }}"
+            },
+            {
+              "id": "54d70aff-0df2-4dc1-8e33-ff92355f8b5e",
+              "name": "qboRealmId",
+              "type": "string",
+              "value": "={{ $env.QBO_REALM_ID || '' }}"
+            },
+            {
+              "id": "57285db9-6619-46f3-8b1a-8f09dd0c3eaf",
+              "name": "qboExpenseAccountId",
+              "type": "string",
+              "value": "={{ $env.QBO_EXPENSE_ACCOUNT_ID || '' }}"
+            },
+            {
+              "id": "5b60a33d-2250-4d37-8123-5295677e5248",
+              "name": "qboTaxAccountId",
+              "type": "string",
+              "value": "={{ $env.QBO_TAX_ACCOUNT_ID || '' }}"
+            },
+            {
+              "id": "b943e6b8-11ac-4598-8145-97d6ab55ae47",
+              "name": "slackWebhookUrl",
+              "type": "string",
+              "value": "={{ $env.SLACK_WEBHOOK_URL || '' }}"
+            },
+            {
+              "id": "867f9e7a-c0a6-460e-8d70-547b87b4d764",
+              "name": "slackEscalationWebhookUrl",
+              "type": "string",
+              "value": "={{ $env.SLACK_ESCALATION_WEBHOOK_URL || $env.SLACK_WEBHOOK_URL || '' }}"
+            },
+            {
+              "id": "02a5d611-5367-458f-89cb-c7e647b499ee",
+              "name": "remindAfterSeconds",
+              "type": "number",
+              "value": "={{ Number($json.body?.remindAfterSeconds ?? Number($env.APPROVAL_REMIND_MINUTES || 240) * 60) }}"
+            },
+            {
+              "id": "f24c3d25-d5b3-45bb-875d-cb4cec63332e",
+              "name": "maxReminders",
+              "type": "number",
+              "value": "={{ Number($json.body?.maxReminders ?? ($env.APPROVAL_MAX_REMINDERS || 2)) }}"
+            },
+            {
+              "id": "ca9e5b3d-88d0-44d3-884f-c24dd7d5a516",
+              "name": "maxAttempts",
+              "type": "number",
+              "value": "={{ Number($env.MAX_ATTEMPTS || 5) }}"
+            },
+            {
+              "id": "ba672889-40aa-49e1-83b4-2962927d07f5",
+              "name": "leaseMinutes",
+              "type": "number",
+              "value": "={{ Number($env.LEASE_MINUTES || 10) }}"
+            },
+            {
+              "id": "3cdab633-755b-4b49-8b56-e556f84ec001",
+              "name": "invoiceId",
+              "type": "number",
+              "value": "={{ Number($json.id ?? $json.body?.invoiceId) }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "61e54073-1e2e-4849-8876-428d52751022",
+      "name": "Load invoice",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE invoices i\nSET approval_url = $2, approval_requested_at = NULL, reminders = 0, escalated_at = NULL, updated_at = now()\nFROM invoice_files f\nWHERE i.id = $1 AND f.id = i.file_id AND i.status = 'awaiting_approval'\nRETURNING i.id, i.vendor_name, i.invoice_number, i.issue_date::text AS issue_date, i.due_date::text AS due_date,\n          i.currency, i.total, i.issues, f.file_name, f.sender, 'request' AS kind,\n          coalesce((SELECT json_agg(json_build_object(\n                      'line_no', l.line_no, 'sku', l.sku, 'description', l.description, 'quantity', l.quantity,\n                      'unit_price', l.unit_price, 'amount', l.amount, 'match_method', l.match_method,\n                      'match_score', l.match_score, 'catalog_sku', c.sku) ORDER BY l.line_no)\n                    FROM invoice_lines l LEFT JOIN catalog c ON c.id = l.catalog_id\n                    WHERE l.invoice_id = i.id), '[]'::json) AS lines;",
+        "options": {
+          "queryReplacement": "={{ [$json.invoiceId, $execution.resumeUrl] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      },
+      "notes": "Stores this run's resume URL (the runbook uses it to approve by hand). No row = the invoice is not waiting for approval: stop."
+    },
+    {
+      "id": "0f4c1368-fe01-4f0a-8b8d-c58d1d583341",
+      "name": "Approval message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// n8n Code node \"Approval message\" / \"Reminder message\" (run once for all items).\n// Builds the Slack message that asks a person to approve or reject one invoice.\n// kind = request | reminder | escalation (escalations go to the escalation channel).\n// The buttons open this run's resume URL. n8n signs it per execution (?signature=...) and rejects any other\n// token with 401, so the link itself is the credential: it is only ever posted to the approvers' channel.\n// Buttons (not plain links) because Slack never unfurls button URLs, so a link preview cannot approve anything.\nconst config = $('Config').first().json;\nconst inv = $('Load invoice').first().json;\nconst state = $input.first().json;\nconst kind = state.kind || 'request';\n\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst money = (v) => Number(v).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');\nconst link = (decision) => `${$execution.resumeUrl}${$execution.resumeUrl.includes('?') ? '&' : '?'}decision=${decision}`;\n\nconst title = {\n  request: 'Invoice needs approval',\n  reminder: `Reminder: invoice still waiting for approval (${state.reminders})`,\n  escalation: `Escalation: no decision after ${Math.max(0, (state.reminders || 1) - 1)} reminder(s)`,\n}[kind];\n\nconst issues = (inv.issues || []).map((x) => `• ${esc(x.message)}`).join('\\n') || '• (no issues recorded)';\nconst lines = (inv.lines || []).slice(0, 15).map((l) => {\n  const match = l.match_method === 'sku' ? `→ ${esc(l.catalog_sku)}`\n    : l.match_method === 'description' ? `→ ${esc(l.catalog_sku)} (by description, ${Math.round(l.match_score * 100)}%)`\n      : '→ no catalog match';\n  return `${l.line_no}. ${esc([l.sku, l.description].filter(Boolean).join(' '))}: ${Number(l.quantity)} x ${money(l.unit_price)} = ${money(l.amount)} ${match}`;\n});\nif ((inv.lines || []).length > 15) lines.push(`… and ${inv.lines.length - 15} more line(s)`);\n\nconst headline = `${inv.vendor_name || 'Unknown vendor'} ${inv.invoice_number || ''}, ${inv.currency || ''} ${inv.total == null ? '?' : money(inv.total)}`.replace(/\\s+/g, ' ').trim();\n\nreturn [{\n  json: {\n    kind,\n    slackUrl: kind === 'escalation' ? (config.slackEscalationWebhookUrl || config.slackWebhookUrl) : config.slackWebhookUrl,\n    slack: {\n      text: `${title}: ${headline}`,\n      unfurl_links: false,\n      blocks: [\n        { type: 'header', text: { type: 'plain_text', text: title.slice(0, 150) } },\n        {\n          type: 'section',\n          fields: [\n            { type: 'mrkdwn', text: `*Vendor*\\n${esc(inv.vendor_name || '?')}` },\n            { type: 'mrkdwn', text: `*Invoice*\\n${esc(inv.invoice_number || '?')} (#${inv.id})` },\n            { type: 'mrkdwn', text: `*Total*\\n${esc(inv.currency || '')} ${inv.total == null ? '?' : money(inv.total)}` },\n            { type: 'mrkdwn', text: `*Dates*\\n${esc(inv.issue_date || '?')}, due ${esc(inv.due_date || '?')}` },\n          ],\n        },\n        { type: 'section', text: { type: 'mrkdwn', text: `*Why a person is needed*\\n${issues}`.slice(0, 3000) } },\n        { type: 'section', text: { type: 'mrkdwn', text: `*Lines*\\n${lines.join('\\n')}`.slice(0, 3000) } },\n        {\n          type: 'actions',\n          elements: [\n            { type: 'button', style: 'primary', text: { type: 'plain_text', text: 'Approve and post' }, url: link('approve'), action_id: 'approve' },\n            { type: 'button', style: 'danger', text: { type: 'plain_text', text: 'Reject' }, url: link('reject'), action_id: 'reject' },\n          ],\n        },\n        { type: 'context', elements: [{ type: 'mrkdwn', text: `File ${esc(inv.file_name)}${inv.sender ? ` from ${esc(inv.sender)}` : ''}. The first decision wins; later clicks change nothing.` }] },\n      ],\n    },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "ecd82f27-de24-4fed-809d-5d1507dd7d95",
+      "name": "Slack: approval request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        920,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.slackUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.slack) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "8710a01b-3446-4df9-86d6-223d2c482acb",
+      "name": "Still waiting?",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE invoices\nSET approval_requested_at = coalesce(approval_requested_at, now())\nWHERE id = $1 AND status = 'awaiting_approval'\nRETURNING id, status;",
+        "options": {
+          "queryReplacement": "={{ [$('Config').first().json.invoiceId] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      },
+      "executeOnce": true,
+      "notes": "No row = decided elsewhere (by hand, or in another run): stop waiting."
+    },
+    {
+      "id": "813f7e95-0e98-4100-825f-e7736ad88537",
+      "name": "Wait for decision",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1420,
+        0
+      ],
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "GET",
+        "responseMode": "responseNode",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": "={{ $('Config').first().json.remindAfterSeconds }}",
+        "resumeUnit": "seconds",
+        "options": {}
+      },
+      "webhookId": "181f7774-8392-448b-806e-c304c6980400"
+    },
+    {
+      "id": "a43fb07b-2e41-4f27-891a-07bfe212a539",
+      "name": "Read decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1620,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// n8n Code node \"Read decision\" (run once for all items).\n// Runs right after \"Wait for decision\" resumes, for one of two reasons:\n//   - someone opened the resume URL: the item is the request ({ query, headers, ... }); n8n already checked the\n//     signature, so only the decision itself is read here (approve | reject; anything else is \"invalid\")\n//   - the wait timed out: the item is what went into the Wait node (no request), so it is a \"timeout\"\n// decided_by comes from the optional ?by= parameter (the runbook's manual approval sets it); a plain Slack click\n// is recorded as \"slack link\".\nconst inv = $('Load invoice').first().json;\nconst j = $input.first().json;\nconst isRequest = j && typeof j.query === 'object' && j.headers && typeof j.headers === 'object';\n\nlet decision = 'timeout';\nlet decidedBy = null;\nlet reason = null;\nif (isRequest) {\n  const q = j.query || {};\n  const d = String(q.decision || '').toLowerCase();\n  decision = d === 'approve' || d === 'reject' ? d : 'invalid';\n  const by = String(q.by || '').replace(/[^\\w @.+-]/g, '').trim().slice(0, 80);\n  decidedBy = by ? `${by} (link)` : 'slack link';\n  reason = String(q.reason || '').replace(/\\s+/g, ' ').trim().slice(0, 500) || null;\n}\n\nreturn [{ json: { invoiceId: Number(inv.id), decision, decidedBy, reason } }];\n"
+      }
+    },
+    {
+      "id": "40ee77ff-192a-446a-8908-0123a2449386",
+      "name": "Decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1820,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "ecdc58d7-06fb-4213-8c14-f120d8aac706",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "approve",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "approve"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e05c04c2-5674-4aec-83d4-956571ff711a",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "reject",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reject"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "08196761-6e66-4ba3-8846-8d63c478ca9d",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "invalid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "invalid"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "929fc9c6-8bd5-4a12-8686-84dd2edf9ea9",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "timeout",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "timeout"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4738e37b-7e3f-4ee2-81c6-2d483320b66c",
+      "name": "Record decision",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        0,
+        560
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH upd AS (\n  UPDATE invoices\n  SET status = CASE WHEN $2 = 'approve' THEN 'approved' ELSE 'rejected' END,\n      decided_by = $3, decided_at = now(),\n      reject_reason = CASE WHEN $2 = 'reject' THEN nullif($4, '') END,\n      attempts = CASE WHEN $2 = 'approve' THEN 0 ELSE attempts END,\n      done_at = CASE WHEN $2 = 'reject' THEN now() END,\n      claimed_at = now(), updated_at = now()\n  WHERE id = $1 AND status = 'awaiting_approval'\n  RETURNING id, status\n)\nSELECT i.id, coalesce(u.status, i.status) AS status, u.id IS NOT NULL AS changed\nFROM invoices i LEFT JOIN upd u ON u.id = i.id\nWHERE i.id = $1;",
+        "options": {
+          "queryReplacement": "={{ [$json.invoiceId, $json.decision, $json.decidedBy, $json.reason || ''] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      },
+      "notes": "The first decision wins: the UPDATE only matches while the invoice is still awaiting approval."
+    },
+    {
+      "id": "76f8f3f9-6dff-4274-8fa8-2294c54b91e6",
+      "name": "Recorded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        200,
+        560
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "34bd51f3-0213-45d4-8f58-d8c3d25ad085",
+              "leftValue": "={{ $json.changed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c7b1c2de-01ba-444e-87f6-6737a7cd817d",
+      "name": "200 Decision recorded",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        400,
+        520
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, invoiceId: Number($json.id), status: $json.status, message: $json.status === 'approved' ? 'Approved. The bill is being posted to QuickBooks.' : 'Rejected. Nothing will be posted.' } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "4af74519-3dba-4fa6-8f4b-ce65f8eadfe4",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        520
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7af02178-7963-42a2-868b-d003b7142dcf",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "approved",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "08d9887f-8e2e-4601-8705-e20ffde2a691",
+      "name": "Post the bill",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        520
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "InvPostBill000001",
+          "mode": "id"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "5d5942a7-3b1d-473f-87cd-13a94070b505",
+      "name": "409 Already decided",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        400,
+        700
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, invoiceId: Number($json.id), status: $json.status, message: 'This invoice was already decided (' + $json.status + '). Nothing changed.' } }}",
+        "options": {
+          "responseCode": 409
+        }
+      }
+    },
+    {
+      "id": "05b73344-1b57-4e94-88fd-0cd65fb9625c",
+      "name": "400 Unknown decision",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, message: 'Unknown decision: use decision=approve or decision=reject.' } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "35b3b74c-ab51-42e6-8e29-cf765553ab1e",
+      "name": "Count reminder",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1220,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE invoices\nSET reminders = reminders + 1,\n    escalated_at = CASE WHEN reminders + 1 > $2 THEN coalesce(escalated_at, now()) ELSE escalated_at END,\n    updated_at = now()\nWHERE id = $1 AND status = 'awaiting_approval'\nRETURNING id, reminders, CASE WHEN reminders > $2 THEN 'escalation' ELSE 'reminder' END AS kind;",
+        "options": {
+          "queryReplacement": "={{ [$json.invoiceId, $('Config').first().json.maxReminders] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      }
+    },
+    {
+      "id": "6204f585-b7b5-4e10-8aef-996c415a9341",
+      "name": "Reminder message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        600
+      ],
+      "parameters": {
+        "jsCode": "// n8n Code node \"Approval message\" / \"Reminder message\" (run once for all items).\n// Builds the Slack message that asks a person to approve or reject one invoice.\n// kind = request | reminder | escalation (escalations go to the escalation channel).\n// The buttons open this run's resume URL. n8n signs it per execution (?signature=...) and rejects any other\n// token with 401, so the link itself is the credential: it is only ever posted to the approvers' channel.\n// Buttons (not plain links) because Slack never unfurls button URLs, so a link preview cannot approve anything.\nconst config = $('Config').first().json;\nconst inv = $('Load invoice').first().json;\nconst state = $input.first().json;\nconst kind = state.kind || 'request';\n\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst money = (v) => Number(v).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');\nconst link = (decision) => `${$execution.resumeUrl}${$execution.resumeUrl.includes('?') ? '&' : '?'}decision=${decision}`;\n\nconst title = {\n  request: 'Invoice needs approval',\n  reminder: `Reminder: invoice still waiting for approval (${state.reminders})`,\n  escalation: `Escalation: no decision after ${Math.max(0, (state.reminders || 1) - 1)} reminder(s)`,\n}[kind];\n\nconst issues = (inv.issues || []).map((x) => `• ${esc(x.message)}`).join('\\n') || '• (no issues recorded)';\nconst lines = (inv.lines || []).slice(0, 15).map((l) => {\n  const match = l.match_method === 'sku' ? `→ ${esc(l.catalog_sku)}`\n    : l.match_method === 'description' ? `→ ${esc(l.catalog_sku)} (by description, ${Math.round(l.match_score * 100)}%)`\n      : '→ no catalog match';\n  return `${l.line_no}. ${esc([l.sku, l.description].filter(Boolean).join(' '))}: ${Number(l.quantity)} x ${money(l.unit_price)} = ${money(l.amount)} ${match}`;\n});\nif ((inv.lines || []).length > 15) lines.push(`… and ${inv.lines.length - 15} more line(s)`);\n\nconst headline = `${inv.vendor_name || 'Unknown vendor'} ${inv.invoice_number || ''}, ${inv.currency || ''} ${inv.total == null ? '?' : money(inv.total)}`.replace(/\\s+/g, ' ').trim();\n\nreturn [{\n  json: {\n    kind,\n    slackUrl: kind === 'escalation' ? (config.slackEscalationWebhookUrl || config.slackWebhookUrl) : config.slackWebhookUrl,\n    slack: {\n      text: `${title}: ${headline}`,\n      unfurl_links: false,\n      blocks: [\n        { type: 'header', text: { type: 'plain_text', text: title.slice(0, 150) } },\n        {\n          type: 'section',\n          fields: [\n            { type: 'mrkdwn', text: `*Vendor*\\n${esc(inv.vendor_name || '?')}` },\n            { type: 'mrkdwn', text: `*Invoice*\\n${esc(inv.invoice_number || '?')} (#${inv.id})` },\n            { type: 'mrkdwn', text: `*Total*\\n${esc(inv.currency || '')} ${inv.total == null ? '?' : money(inv.total)}` },\n            { type: 'mrkdwn', text: `*Dates*\\n${esc(inv.issue_date || '?')}, due ${esc(inv.due_date || '?')}` },\n          ],\n        },\n        { type: 'section', text: { type: 'mrkdwn', text: `*Why a person is needed*\\n${issues}`.slice(0, 3000) } },\n        { type: 'section', text: { type: 'mrkdwn', text: `*Lines*\\n${lines.join('\\n')}`.slice(0, 3000) } },\n        {\n          type: 'actions',\n          elements: [\n            { type: 'button', style: 'primary', text: { type: 'plain_text', text: 'Approve and post' }, url: link('approve'), action_id: 'approve' },\n            { type: 'button', style: 'danger', text: { type: 'plain_text', text: 'Reject' }, url: link('reject'), action_id: 'reject' },\n          ],\n        },\n        { type: 'context', elements: [{ type: 'mrkdwn', text: `File ${esc(inv.file_name)}${inv.sender ? ` from ${esc(inv.sender)}` : ''}. The first decision wins; later clicks change nothing.` }] },\n      ],\n    },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "f7005764-2b0f-4a17-858b-eff48f772c36",
+      "name": "Slack: reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1620,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.slackUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.slack) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "From Process invoice": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resend request": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Load invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load invoice": {
+      "main": [
+        [
+          {
+            "node": "Approval message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approval message": {
+      "main": [
+        [
+          {
+            "node": "Slack: approval request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack: approval request": {
+      "main": [
+        [
+          {
+            "node": "Still waiting?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still waiting?": {
+      "main": [
+        [
+          {
+            "node": "Wait for decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for decision": {
+      "main": [
+        [
+          {
+            "node": "Read decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read decision": {
+      "main": [
+        [
+          {
+            "node": "Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision": {
+      "main": [
+        [
+          {
+            "node": "Record decision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record decision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "400 Unknown decision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Count reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record decision": {
+      "main": [
+        [
+          {
+            "node": "Recorded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recorded?": {
+      "main": [
+        [
+          {
+            "node": "200 Decision recorded",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "409 Already decided",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "200 Decision recorded": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Post the bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "400 Unknown decision": {
+      "main": [
+        [
+          {
+            "node": "Still waiting?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count reminder": {
+      "main": [
+        [
+          {
+            "node": "Reminder message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder message": {
+      "main": [
+        [
+          {
+            "node": "Slack: reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack: reminder": {
+      "main": [
+        [
+          {
+            "node": "Still waiting?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "errorWorkflow": "InvErrorAlert0001"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}
