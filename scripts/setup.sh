@@ -20,7 +20,12 @@ const creds = [
 for (const c of creds) if (Object.values(c.data).some((v) => v === undefined)) { console.error("missing .env value for " + c.name); process.exit(1); }
 require("fs").writeFileSync("/tmp/creds.json", JSON.stringify(creds));
 '
-n8n import:credentials --input=/tmp/creds.json
+# On a brand-new instance n8n creates its encryption key a moment after it reports healthy: retry until it exists.
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  if n8n import:credentials --input=/tmp/creds.json 2>/tmp/import.log; then break; fi
+  if [ "$i" = 10 ]; then cat /tmp/import.log; exit 1; fi
+  sleep 3
+done
 rm -f /tmp/creds.json
 
 n8n import:workflow --separate --input=/workflows
