@@ -4,7 +4,6 @@
 ![n8n 3.5.6](https://img.shields.io/badge/n8n-3.5.6-EA4B71)
 ![Postgres 17](https://img.shields.io/badge/Postgres-17-336791)
 ![Claude](https://img.shields.io/badge/Claude-forced%20tool%20use-D97757)
-![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 Supplier invoices arrive as PDF uploads or emails; Claude reads them, code checks them and matches every line to
 the product catalog, clean ones become QuickBooks bills on their own, and everything else waits for a person in Slack.
@@ -15,7 +14,7 @@ the product catalog, clean ones become QuickBooks bills on their own, and everyt
   taken, logos and other files are skipped). A file is a PDF because of its bytes, not its name.
 - **Stored once.** The SHA-256 of the file is a unique key: the same PDF sent twice is one invoice. The sender gets
   `202 Accepted` in a few hundred milliseconds; reading and posting happen afterwards.
-- **Claude transcribes, code decides.** The model fills a forced `record_invoice` tool (vendor, tax id, number,
+- **Claude transcribes, code decides.** The model answers in JSON bound to a fixed schema (structured outputs: vendor, tax id, number,
   dates, currency, lines, subtotal, tax, total). Then plain code checks it: line and total arithmetic in cents,
   dates, currency, required fields, a known vendor, a duplicate vendor + invoice number, prices against the catalog,
   and an auto-approve limit.
@@ -34,7 +33,7 @@ the product catalog, clean ones become QuickBooks bills on their own, and everyt
 flowchart LR
     U[Upload / Postmark email] -->|POST /webhook/invoice| I[1 Intake<br/>store once, 202]
     I -->|no wait| P[2 Process invoice<br/>claim, read, check, match]
-    P -->|Claude Messages API<br/>forced tool| C[(Claude)]
+    P -->|Claude Messages API<br/>structured outputs| C[(Claude)]
     P -->|clean, under limit| B[4 Post bill]
     P -->|a check failed| A[3 Approval<br/>Slack + Wait]
     P -->|cannot be posted| R[Slack: needs review]
@@ -71,7 +70,7 @@ Six workflows, one Postgres database. Details, the state machine, a sequence dia
 ## Design decisions
 
 **The model transcribes; code decides.** Claude is good at reading a messy PDF and bad at being an accounting
-control. It is asked for what the document says (`temperature 0`, a forced tool with a fixed schema, "do not
+control. It is asked for what the document says (structured outputs with a fixed JSON schema, "do not
 calculate or correct"), and every value it returns is normalised and checked by code in
 [`src/decide-route.js`](src/decide-route.js): money in integer cents with one cent of tolerance, real calendar
 dates (an ambiguous `03/04/2026` becomes "missing", not a guess), the auto-approve limit, the catalog, the vendor
@@ -117,6 +116,15 @@ per invoice to "arrival to posted"; the answer to the sender does not change.
 
 Reproduce: `docker compose --profile test run --rm tests node scripts/benchmark.mjs 20`. The burst row is one
 n8n instance in regular mode doing everything; see the limits below.
+
+**With the real Claude API** (`claude-sonnet-5-5`, the six sample invoices; details in
+[docs/eval-real-claude.md](docs/eval-real-claude.md)):
+
+| Measure | Result |
+|---|---|
+| Invoices that took the expected path | **6/6** (posted, four approvals for four different reasons, one needs review) |
+| Arrival to posted bill or approval request | 2.6 to 5.3 s |
+| Cost | about **$0.006 per invoice** (1,490 input + 320 output tokens) |
 
 ## Quick start
 
@@ -238,7 +246,3 @@ samples/                     sample PDFs and a Postmark inbound email
   processing share one main process. For high volume, run n8n in queue mode with workers (Redis), which needs no
   workflow change: every run already coordinates through Postgres leases.
 - **Tax lines are not split by rate**: the supplier's tax goes to one account as one line.
-
-## License
-
-MIT, see [LICENSE](LICENSE).

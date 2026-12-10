@@ -1,5 +1,5 @@
 // n8n Code node "Parse extraction" (run once for all items).
-// Turns the model's record_invoice answer into clean, typed values. Nothing here decides anything:
+// Turns the model's JSON answer (structured outputs) into clean, typed values. Nothing here decides anything:
 // numbers become numbers (or null), dates become real calendar dates (or null), text is trimmed and capped.
 // A missing or malformed answer gives extraction = null with the reason; "Decide route" sends it to a person.
 const built = $('Build AI request').all();
@@ -37,7 +37,9 @@ const out = [];
 $input.all().forEach((item, i) => {
   const base = built[i].json;
   const response = item.json;
-  const toolUse = (response.content || []).find((c) => c.type === 'tool_use' && c.name === 'record_invoice');
+  const answer = (response.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+  let raw = null;
+  try { raw = answer ? JSON.parse(answer) : null; } catch { raw = null; }
   const usage = response.usage || {};
   const result = {
     invoiceId: base.invoiceId,
@@ -49,9 +51,11 @@ $input.all().forEach((item, i) => {
     problem: null,
   };
 
-  const raw = toolUse?.input;
-  if (!raw || typeof raw !== 'object') {
-    result.problem = response.error?.message || 'the model returned no record_invoice result';
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    result.problem = response.error?.message
+      || (response.stop_reason === 'refusal' ? 'the model declined to read it'
+        : response.stop_reason === 'max_tokens' ? 'the answer was cut off (max_tokens)'
+          : 'the model returned no readable invoice record');
   } else {
     const lines = (Array.isArray(raw.line_items) ? raw.line_items : [])
       .slice(0, 200)

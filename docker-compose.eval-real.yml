@@ -1,0 +1,12 @@
+# Points the reading step at the real Claude API through the stand-in's recording pass-through
+# (mock-apis forwards /real/v1/messages unchanged and logs status and token usage). QuickBooks and Slack stay stand-ins.
+#   export ANTHROPIC_API_KEY=...        # your key; never written to disk
+#   docker compose -f docker-compose.yml -f docker-compose.eval-real.yml up -d --wait n8n
+#   docker compose -f docker-compose.yml -f docker-compose.eval-real.yml exec -T n8n sh /scripts/setup.sh
+#   docker compose -f docker-compose.yml -f docker-compose.eval-real.yml --profile test run --rm --no-deps tests sh -c "npm ci && npm run eval"
+# Afterwards: docker compose up -d n8n && docker compose exec -T n8n sh /scripts/setup.sh  (back to the stand-in key)
+services:
+  n8n:
+    environment:
+      ANTHROPIC_BASE_URL: http://mock-apis:4011/real
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?export ANTHROPIC_API_KEY first}

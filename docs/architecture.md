@@ -72,8 +72,8 @@ sequenceDiagram
     I->>P: start (no wait)
     P->>DB: claim (received -> processing)
     P->>P: PDF text layer (Extract From File)
-    P->>C: messages, tool_choice = record_invoice
-    C-->>P: tool_use {vendor, number, dates, lines, totals}
+    P->>C: messages, output_config.format = invoice JSON schema
+    C-->>P: JSON {vendor, number, dates, lines, totals}
     P->>DB: save header + lines (upsert)
     P->>DB: SKU match (exact, else pg_trgm nearest)
     P->>DB: vendor lookup + same vendor/number?

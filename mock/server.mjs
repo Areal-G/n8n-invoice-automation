@@ -27,7 +27,7 @@ function readBody(req) {
 }
 
 // A rough, predictable "Claude": reads the invoice text with regular expressions and answers in the same shape as
-// the real Messages API when a tool is forced (one tool_use block whose input is the tool's arguments).
+// the real Messages API with structured outputs (one text block holding JSON that matches output_config.format).
 // It reads only what the text says: no arithmetic, no corrections, so the workflow's checks have something to catch.
 export function fakeExtract(text) {
   const rows = text.split('\n').map((s) => s.trim()).filter(Boolean);
@@ -91,6 +91,17 @@ const server = http.createServer(async (req, res) => {
     at: new Date().toISOString(),
   });
 
+  // Pass-through to the real Claude API (scripts/eval-samples.mjs with docker-compose.eval-real.yml):
+  // ANTHROPIC_BASE_URL=http://mock-apis:4011/real. Forwarded unchanged; status and token usage are recorded.
+  if (req.method === 'POST' && url.pathname === '/real/v1/messages') {
+    const headers = { 'content-type': 'application/json', 'x-api-key': req.headers['x-api-key'] || '', 'anthropic-version': req.headers['anthropic-version'] || '2023-06-01' };
+    if (req.headers['anthropic-beta']) headers['anthropic-beta'] = req.headers['anthropic-beta'];
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers, body: JSON.stringify(body) });
+    const answer = await r.json();
+    Object.assign(calls.at(-1), { status: r.status, usage: answer.usage, error: answer.error?.message });
+    return send(res, r.status, answer);
+  }
+
   // Claude Messages API
   if (req.method === 'POST' && url.pathname === '/v1/messages') {
     if (!req.headers['x-api-key']) return send(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'x-api-key header is required' } });
@@ -99,18 +110,22 @@ const server = http.createServer(async (req, res) => {
       if (faults.claude > 0) faults.claude--;
       return send(res, 529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } });
     }
-    const tool = body.tools?.[0];
-    if (!tool || body.tool_choice?.name !== tool.name) return send(res, 400, { type: 'error', error: { type: 'invalid_request_error', message: 'mock expects a forced tool' } });
+    // Like the real API for current models: sampling parameters and forced tool use are refused.
+    for (const k of ['temperature', 'top_p', 'top_k']) {
+      if (k in body) return send(res, 400, { type: 'error', error: { type: 'invalid_request_error', message: `\`${k}\` is deprecated for this model.` } });
+    }
+    if (['any', 'tool'].includes(body.tool_choice?.type)) return send(res, 400, { type: 'error', error: { type: 'invalid_request_error', message: 'tool_choice: type "tool" and "any" are not supported for this model.' } });
+    if (body.output_config?.format?.type !== 'json_schema') return send(res, 400, { type: 'error', error: { type: 'invalid_request_error', message: 'mock expects output_config.format (json_schema)' } });
     const usage = { input_tokens: 900 + Math.round(text.length / 4), output_tokens: 380 };
-    if (text.includes('FORCE_AI_NO_TOOL')) {
+    if (text.includes('FORCE_AI_NO_JSON')) {
       return send(res, 200, { id: 'msg_mock', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: 'I cannot read this document.' }], stop_reason: 'end_turn', usage });
     }
     // A scanned PDF arrives as a document block: the mock cannot read it and returns empty fields.
     const input = text.includes('<invoice_text>') ? fakeExtract(text.split('<invoice_text>')[1].split('</invoice_text>')[0]) : { line_items: [] };
     return send(res, 200, {
       id: 'msg_mock', type: 'message', role: 'assistant', model: body.model,
-      content: [{ type: 'tool_use', id: 'toolu_mock', name: tool.name, input }],
-      stop_reason: 'tool_use', usage,
+      content: [{ type: 'text', text: JSON.stringify(input) }],
+      stop_reason: 'end_turn', usage,
     });
   }
 

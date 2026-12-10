@@ -122,7 +122,8 @@ test('clean invoice: read, every line matched by SKU, posted once; every step re
   const [ai, ...moreAi] = await callsTo('/v1/messages');
   assert.equal(moreAi.length, 0);
   assert.equal(ai.headers['x-api-key'], 'set');
-  assert.equal(ai.body.tool_choice.name, 'record_invoice');
+  assert.equal(ai.body.output_config.format.type, 'json_schema');
+  assert.equal(ai.body.temperature, undefined);
   assert.match(ai.body.messages[0].content, /^<invoice_text>\n[\s\S]*AIS-26-10482[\s\S]*<\/invoice_text>$/);
 
   const [qbo, ...moreQbo] = await callsTo('/v3/company/');
@@ -343,10 +344,10 @@ test('unknown vendor: needs review, Slack says what to do, nothing is posted', a
 });
 
 test('the model returns no structured result: needs review, with the reason', async () => {
-  const id = await accept(variant('clean', { number: 'AIS-26-20006', notes: ['FORCE_AI_NO_TOOL'] }));
+  const id = await accept(variant('clean', { number: 'AIS-26-20006', notes: ['FORCE_AI_NO_JSON'] }));
   const inv = await waitForStatus(id, 'needs_review');
   assert.deepEqual(codes(inv), ['unreadable']);
-  assert.match(inv.issues[0].message, /no record_invoice result/);
+  assert.match(inv.issues[0].message, /no readable invoice record/);
 });
 
 // =====================================================================================================
