@@ -1,0 +1,413 @@
+{
+  "id": "InvPostBill000001",
+  "name": "Invoices 4/6: post bill to QuickBooks",
+  "nodes": [
+    {
+      "id": "bf371013-1c77-40a2-8e1f-82a9fa83a109",
+      "name": "1 · Claim the posting",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -130
+      ],
+      "parameters": {
+        "content": "## 1 · Claim the posting\nOnly approved invoices without a bill id",
+        "width": 620,
+        "height": 290,
+        "color": 5
+      }
+    },
+    {
+      "id": "91c5124c-2c8f-48d0-8947-ff0ae34c8797",
+      "name": "2 · Build the bill",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        -130
+      ],
+      "parameters": {
+        "content": "## 2 · Build the bill\nItem lines, expense lines, tax line",
+        "width": 420,
+        "height": 290,
+        "color": 6
+      }
+    },
+    {
+      "id": "8940a9a9-82eb-4b43-8cc3-652be9a5525a",
+      "name": "3 · Post once",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        290
+      ],
+      "parameters": {
+        "content": "## 3 · Post once\nStable requestid: a retry gets the same bill",
+        "width": 420,
+        "height": 290,
+        "color": 4
+      }
+    },
+    {
+      "id": "dc2c2bab-c724-4ab2-87f7-d26fc08d1f19",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        440,
+        290
+      ],
+      "parameters": {
+        "content": "## Post one bill\nCalled for invoices approved by the rules (*Process invoice*) or by a person (*Approval*), and by *Retry* for postings that did not finish. **Claim** with a lease, build the QuickBooks bill, post it, store the bill id.\nIdempotent twice over: an invoice with a `bill_id` is never loaded again, and QuickBooks gets a stable `requestid` (`invoice-<id>`), so a retry after a crash between the POST and \"Save bill\" gets the first bill back instead of creating a second one.",
+        "width": 800,
+        "height": 220,
+        "color": 7
+      }
+    },
+    {
+      "id": "bdc1e91f-4015-42d2-8941-8e94f3f68522",
+      "name": "Invoice id",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "528acc69-8edd-41b6-81d7-eb9e6c27b132",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1bc51b3-61f3-43ca-85f7-0abcd6c0b0e2",
+              "name": "model",
+              "type": "string",
+              "value": "={{ $env.INVOICE_AI_MODEL || 'claude-sonnet-5-5' }}"
+            },
+            {
+              "id": "3c5b73dc-e218-4107-8678-da3ef853fbe8",
+              "name": "autoApproveLimit",
+              "type": "number",
+              "value": "={{ Number($env.AUTO_APPROVE_LIMIT || 5000) }}"
+            },
+            {
+              "id": "2dc2fd1b-cef1-4748-8578-1b9c816fcab0",
+              "name": "allowedCurrencies",
+              "type": "string",
+              "value": "={{ $env.ALLOWED_CURRENCIES || 'USD,EUR,GBP,CAD' }}"
+            },
+            {
+              "id": "f83df16a-e463-43d4-86b5-962bdfb93939",
+              "name": "matchThreshold",
+              "type": "number",
+              "value": "={{ Number($env.MATCH_THRESHOLD || 0.35) }}"
+            },
+            {
+              "id": "08ad446e-3c60-44c3-8218-03b97a755de7",
+              "name": "priceTolerancePct",
+              "type": "number",
+              "value": "={{ Number($env.PRICE_TOLERANCE_PCT || 10) }}"
+            },
+            {
+              "id": "b1a33a97-6fda-472a-8cb0-9136e6a38db8",
+              "name": "maxInvoiceAgeDays",
+              "type": "number",
+              "value": "={{ Number($env.MAX_INVOICE_AGE_DAYS || 180) }}"
+            },
+            {
+              "id": "89159b0a-e6e1-4f50-8f8a-06e67cd90d79",
+              "name": "qboBaseUrl",
+              "type": "string",
+              "value": "={{ $env.QBO_BASE_URL || 'https://quickbooks.api.intuit.com' }}"
+            },
+            {
+              "id": "54d70aff-0df2-4dc1-8e33-ff92355f8b5e",
+              "name": "qboRealmId",
+              "type": "string",
+              "value": "={{ $env.QBO_REALM_ID || '' }}"
+            },
+            {
+              "id": "57285db9-6619-46f3-8b1a-8f09dd0c3eaf",
+              "name": "qboExpenseAccountId",
+              "type": "string",
+              "value": "={{ $env.QBO_EXPENSE_ACCOUNT_ID || '' }}"
+            },
+            {
+              "id": "5b60a33d-2250-4d37-8123-5295677e5248",
+              "name": "qboTaxAccountId",
+              "type": "string",
+              "value": "={{ $env.QBO_TAX_ACCOUNT_ID || '' }}"
+            },
+            {
+              "id": "b943e6b8-11ac-4598-8145-97d6ab55ae47",
+              "name": "slackWebhookUrl",
+              "type": "string",
+              "value": "={{ $env.SLACK_WEBHOOK_URL || '' }}"
+            },
+            {
+              "id": "867f9e7a-c0a6-460e-8d70-547b87b4d764",
+              "name": "slackEscalationWebhookUrl",
+              "type": "string",
+              "value": "={{ $env.SLACK_ESCALATION_WEBHOOK_URL || $env.SLACK_WEBHOOK_URL || '' }}"
+            },
+            {
+              "id": "02a5d611-5367-458f-89cb-c7e647b499ee",
+              "name": "remindAfterSeconds",
+              "type": "number",
+              "value": "={{ Number($json.body?.remindAfterSeconds ?? Number($env.APPROVAL_REMIND_MINUTES || 240) * 60) }}"
+            },
+            {
+              "id": "f24c3d25-d5b3-45bb-875d-cb4cec63332e",
+              "name": "maxReminders",
+              "type": "number",
+              "value": "={{ Number($json.body?.maxReminders ?? ($env.APPROVAL_MAX_REMINDERS || 2)) }}"
+            },
+            {
+              "id": "ca9e5b3d-88d0-44d3-884f-c24dd7d5a516",
+              "name": "maxAttempts",
+              "type": "number",
+              "value": "={{ Number($env.MAX_ATTEMPTS || 5) }}"
+            },
+            {
+              "id": "ba672889-40aa-49e1-83b4-2962927d07f5",
+              "name": "leaseMinutes",
+              "type": "number",
+              "value": "={{ Number($env.LEASE_MINUTES || 10) }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d6a5ea34-c876-4395-80ff-5706ce857b00",
+      "name": "Claim for posting",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE invoices\nSET status = 'posting', attempts = attempts + 1, claimed_at = now(), updated_at = now()\nWHERE id = $1 AND bill_id IS NULL AND attempts < $2\n  AND (status = 'approved' OR (status = 'posting' AND claimed_at < now() - make_interval(mins => $3)))\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [Number($json.id), $json.maxAttempts, $json.leaseMinutes] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      },
+      "notes": "No row back = already posted, not approved, or another run holds the lease. The workflow then simply stops."
+    },
+    {
+      "id": "b0cfeeec-cc45-4590-8f60-2c6d73163075",
+      "name": "Load bill data",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        700,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT i.id, i.vendor_name, i.invoice_number, i.issue_date::text AS issue_date, i.due_date::text AS due_date,\n       i.currency, i.subtotal, i.tax, i.total, i.decided_by, v.qbo_vendor_id, f.file_name,\n       coalesce((SELECT json_agg(json_build_object(\n                   'line_no', l.line_no, 'sku', l.sku, 'description', l.description, 'quantity', l.quantity,\n                   'unit_price', l.unit_price, 'amount', l.amount, 'qbo_item_id', c.qbo_item_id) ORDER BY l.line_no)\n                 FROM invoice_lines l LEFT JOIN catalog c ON c.id = l.catalog_id\n                 WHERE l.invoice_id = i.id), '[]'::json) AS lines\nFROM invoices i\nJOIN invoice_files f ON f.id = i.file_id\nLEFT JOIN vendors v ON v.id = i.vendor_id\nWHERE i.id = $1 AND i.status = 'posting' AND i.bill_id IS NULL;",
+        "options": {
+          "queryReplacement": "={{ [Number($json.id)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      },
+      "notes": "Guard 1: an invoice that already has a bill id returns nothing here, so it is never posted again."
+    },
+    {
+      "id": "2be444e5-6da6-4def-8dfa-9d6aa5b6e30a",
+      "name": "Build bill",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// n8n Code node \"Build bill\" (run once for all items).\n// Builds the QuickBooks Online Bill for one invoice that has been approved (by the rules or by a person).\n//   - lines matched to the catalog  -> ItemBasedExpenseLineDetail with the catalog item's QuickBooks id\n//   - lines that matched nothing    -> AccountBasedExpenseLineDetail on the default expense account\n//   - sales tax charged by the supplier -> one line on the tax account\n//   - a person approved an invoice whose lines do not add up -> one adjustment line, so the bill equals the\n//     amount the supplier asks for, and the difference is visible in QuickBooks instead of hidden in a line\n// requestId is stable per invoice: QuickBooks answers a repeated requestid with the first result instead of\n// creating a second bill, so a retry after a crash cannot double-post.\nconst config = $('Config').first().json;\n\nconst cents = (n) => Math.round(Number(n) * 100);\nconst amount = (c) => c / 100;\n\nreturn $input.all().map((item, i) => {\n  const inv = item.json;\n  const lines = [];\n  for (const l of inv.lines || []) {\n    const description = [l.sku, l.description].filter(Boolean).join(' ').slice(0, 4000);\n    if (l.qbo_item_id) {\n      const detail = { ItemRef: { value: String(l.qbo_item_id) } };\n      if (Number(l.quantity) > 0) {\n        detail.Qty = Number(l.quantity);\n        detail.UnitPrice = Number(l.unit_price);\n      }\n      lines.push({ DetailType: 'ItemBasedExpenseLineDetail', Amount: amount(cents(l.amount)), Description: description, ItemBasedExpenseLineDetail: detail });\n    } else {\n      lines.push({\n        DetailType: 'AccountBasedExpenseLineDetail', Amount: amount(cents(l.amount)), Description: description,\n        AccountBasedExpenseLineDetail: { AccountRef: { value: String(config.qboExpenseAccountId) } },\n      });\n    }\n  }\n  const tax = inv.tax === null ? 0 : cents(inv.tax);\n  if (tax !== 0) {\n    lines.push({\n      DetailType: 'AccountBasedExpenseLineDetail', Amount: amount(tax), Description: 'Sales tax charged by the supplier',\n      AccountBasedExpenseLineDetail: { AccountRef: { value: String(config.qboTaxAccountId) } },\n    });\n  }\n  const difference = cents(inv.total) - lines.reduce((s, l) => s + cents(l.Amount), 0);\n  if (difference !== 0) {\n    lines.push({\n      DetailType: 'AccountBasedExpenseLineDetail', Amount: amount(difference),\n      Description: `Adjustment: the invoice total differs from its lines by ${amount(difference).toFixed(2)} (approved by ${inv.decided_by || 'a person'})`,\n      AccountBasedExpenseLineDetail: { AccountRef: { value: String(config.qboExpenseAccountId) } },\n    });\n  }\n\n  const bill = {\n    VendorRef: { value: String(inv.qbo_vendor_id) },\n    DocNumber: String(inv.invoice_number).slice(0, 21), // QuickBooks limit\n    TxnDate: inv.issue_date,\n    CurrencyRef: { value: inv.currency },\n    PrivateNote: `Invoice #${inv.id} from ${inv.file_name}, read by n8n. Approved by ${inv.decided_by || 'rule'}.`.slice(0, 4000),\n    Line: lines,\n  };\n  if (inv.due_date) bill.DueDate = inv.due_date;\n\n  return { json: { invoiceId: Number(inv.id), requestId: `invoice-${inv.id}`, bill }, pairedItem: { item: i } };\n});\n"
+      }
+    },
+    {
+      "id": "7f0152c2-93b4-44c3-834e-365d79033d4a",
+      "name": "QuickBooks: create bill",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.qboBaseUrl }}/v3/company/{{ $('Config').first().json.qboRealmId }}/bill",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "requestid",
+              "value": "={{ $json.requestId }}"
+            },
+            {
+              "name": "minorversion",
+              "value": "75"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.bill) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-inv-qbo",
+          "name": "QuickBooks token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "notes": "Guard 2: requestid = invoice-<id>. QuickBooks answers a repeated requestid with the first bill, so a retry after a crash between this call and \"Save bill\" does not double-post."
+    },
+    {
+      "id": "ff88dc16-03d4-41b2-86f7-94453dc12396",
+      "name": "Save bill",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        200,
+        420
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE invoices\nSET status = 'posted', bill_id = $2, posted_at = now(), done_at = now(), updated_at = now()\nWHERE id = $1 AND status = 'posting'\nRETURNING id, bill_id;",
+        "options": {
+          "queryReplacement": "={{ [$('Build bill').item.json.invoiceId, String($json.Bill.Id)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Invoice id": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Claim for posting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim for posting": {
+      "main": [
+        [
+          {
+            "node": "Load bill data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load bill data": {
+      "main": [
+        [
+          {
+            "node": "Build bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build bill": {
+      "main": [
+        [
+          {
+            "node": "QuickBooks: create bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QuickBooks: create bill": {
+      "main": [
+        [
+          {
+            "node": "Save bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "errorWorkflow": "InvErrorAlert0001"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}
