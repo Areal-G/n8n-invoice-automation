@@ -1,0 +1,152 @@
+{
+  "id": "InvErrorAlert0001",
+  "name": "Invoices 6/6: error alert",
+  "nodes": [
+    {
+      "id": "bbdf8e6b-2658-4936-8266-81e835f04faf",
+      "name": "Log and alert",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -130
+      ],
+      "parameters": {
+        "content": "## Log and alert\nworkflow_errors table + Slack with a link to the run",
+        "width": 820,
+        "height": 290,
+        "color": 3
+      }
+    },
+    {
+      "id": "bea642b5-d25e-4f28-8576-acd33fcf24b1",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        240
+      ],
+      "parameters": {
+        "content": "## Error alert\nCalled by n8n when any invoice workflow fails. Logs the failure to `workflow_errors` and posts it to Slack with a link to the failed run. The invoice itself is retried by *Retry stuck invoices* when its lease expires.",
+        "width": 820,
+        "height": 220,
+        "color": 7
+      }
+    },
+    {
+      "id": "008aed44-a998-4218-8e9b-f4597aa7f01d",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "e9f0f61e-8ab5-4975-81f6-4308b242da13",
+      "name": "Format alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Turns n8n's error data into one Slack line with a link to the failed run.\nconst e = $input.first().json;\nconst node = e.execution?.lastNodeExecuted || e.trigger?.node?.name || 'unknown node';\nconst message = (e.execution?.error?.message || e.trigger?.error?.message || 'unknown error').slice(0, 500);\nconst link = e.execution?.url ? `<${e.execution.url}|open the run>` : 'no run link';\nreturn [{ json: {\n  workflow: e.workflow?.name || 'unknown workflow',\n  node,\n  message,\n  executionId: String(e.execution?.id ?? ''),\n  text: `${e.workflow?.name || 'A workflow'} failed at \"${node}\": ${message} (${link})`,\n  slackWebhookUrl: $env.SLACK_WEBHOOK_URL || '',\n} }];"
+      }
+    },
+    {
+      "id": "b1ab838d-dc1a-4783-80e2-a8f01b5348ef",
+      "name": "Log error",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO workflow_errors (workflow, node, message, execution_id) VALUES ($1, $2, $3, $4);",
+        "options": {
+          "queryReplacement": "={{ [$json.workflow, $json.node, $json.message, $json.executionId] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "cred-inv-postgres",
+          "name": "Invoices database"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9193def2-5388-4dc5-8ce0-bc953b7ca54a",
+      "name": "Slack: alert ops",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Format alert').item.json.slackWebhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $('Format alert').item.json.text }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Format alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format alert": {
+      "main": [
+        [
+          {
+            "node": "Log error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log error": {
+      "main": [
+        [
+          {
+            "node": "Slack: alert ops",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}
